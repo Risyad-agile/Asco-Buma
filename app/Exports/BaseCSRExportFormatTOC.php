@@ -6,9 +6,11 @@ use App\Models\DataCsr;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use App\Exports\Concerns\SpreadsTocMonths;
 
 class BaseCSRExportFormatTOC implements FromCollection, WithHeadings
 {
+    use SpreadsTocMonths;
     protected int $companyId;
     protected string $category;
     protected $db;          // dynamic DB connection
@@ -68,8 +70,8 @@ class BaseCSRExportFormatTOC implements FromCollection, WithHeadings
             ->selectRaw(implode(",\n", $selects))
             ->groupBy('toc.location', 'toc.year', 'acc.acc_style_link', 'acc.acc_style_caption')
             ->get()
-            ->map(function ($row) { 
-                return [
+            ->flatMap(function ($row) {
+                return $this->spreadMonths([
                     $this->orgLink,      // Organization Link
                     $this->compName,     // Organization
                     $row->location ?? '',
@@ -96,7 +98,7 @@ class BaseCSRExportFormatTOC implements FromCollection, WithHeadings
                     $row->T_Teacher ?? 0,
                     $row->T_TeacherOutcome ?? 0,
                     $row->T_TeacherAdditional ?? 0,
-                ];
+                ], $row->year ?? date('Y'));
                  
             });
     }

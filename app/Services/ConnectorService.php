@@ -97,6 +97,15 @@ class ConnectorService
         return $data;
     }
 
+    public function fetchEFFromSource($companyId): array
+    {
+        $config = $this->getConfig($companyId, 'data_ef');
+        Log::info("🚀 Fetch EF - Company {$companyId}");
+        $data = $this->fetchAllPages($config);
+        Log::info("✅ EF fetched successfully", ['company_id' => $companyId, 'total_rows' => count($data)]);
+        return $data;
+    }
+
     private function getConfig($companyId, string $localTable): array
     {
         $source = ConnectorSource::where('comp_id', $companyId)

@@ -5,9 +5,11 @@ namespace App\Exports;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use App\Exports\Concerns\SpreadsTocMonths;
 
 class BaseCSRExportFormatSocialImpact implements FromCollection, WithHeadings
 {
+    use SpreadsTocMonths;
     protected int $companyId;
     protected $db;
     protected string $orgLink;
@@ -48,9 +50,9 @@ class BaseCSRExportFormatSocialImpact implements FromCollection, WithHeadings
                 's.total_observation'
             )
             ->get()
-            ->map(function ($row) {
+            ->flatMap(function ($row) {
                 $loc = $row->location ? $row->location . '_OFFICE' : '';
-                return [
+                return $this->spreadMonths([
                     $this->orgLink,                  // Organization Link
                     $this->compName,                 // Organization
                     $loc,                            // Location
@@ -73,7 +75,7 @@ class BaseCSRExportFormatSocialImpact implements FromCollection, WithHeadings
                     $row->total_impacted_real ?? 0,  // Total Impacted Real
                     $row->total_implementation ?? 0, // Total Implementation
                     $row->total_observation ?? 0,    // Total Observation
-                ];
+                ], $row->year ?? date('Y'));
             });
     }
 

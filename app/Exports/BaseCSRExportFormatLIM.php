@@ -6,9 +6,11 @@ use App\Models\DataCsr;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use App\Exports\Concerns\SpreadsTocMonths;
 
 class BaseCSRExportFormatLIM implements FromCollection, WithHeadings
 {
+    use SpreadsTocMonths;
     protected int $companyId;
     protected string $category;
     protected $db;          // dynamic DB connection
@@ -67,9 +69,9 @@ class BaseCSRExportFormatLIM implements FromCollection, WithHeadings
             ->whereNotNull('loc.location_name')
             ->selectRaw(implode(",\n", $selects))
             ->groupBy('toc.location', 'toc.year', 'acc.acc_style_link', 'acc.acc_style_caption')
-            ->get()
-            ->map(function ($row) { 
-                return [
+                        ->get()
+            ->flatMap(function ($row) {
+                return $this->spreadMonths([
                     $this->orgLink,      // Organization Link
                     $this->compName,     // Organization
                     $row->location ?? '',
@@ -82,8 +84,8 @@ class BaseCSRExportFormatLIM implements FromCollection, WithHeadings
                     '',                  // Account Reference
                     '',                  // Account Supplier
                     '',                  // Account Reader
-                    ($row->year ?? date('Y')) . '-12-01',    // Record Start YYYY-MM-DD
-                    ($row->year ?? date('Y')) . '-12-01',    // Record End YYYY-MM-DD
+                    '', // Record Start — filled per month
+                    '', // Record End   — filled per month
                     'Actual',
                     'Standard',
                     'Default',
@@ -96,8 +98,7 @@ class BaseCSRExportFormatLIM implements FromCollection, WithHeadings
                     $row->T_LocalVendor ?? 0,
                     $row->T_LocalVendorOutcome ?? 0,
                     $row->T_LocalVendorAdditional ?? 0
-                ];
-                 
+                ], $row->year ?? date('Y'));
             });
     }
 

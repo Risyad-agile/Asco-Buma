@@ -103,6 +103,7 @@ class CreateDataEnvScopeExport extends Command
                     $biodieselIds = [];
                     $totalOBandCoalIds = [];
                     $s37Groups = []; // caption => [ids], one file per caption
+                    $customGroups = []; // caption => [ids], CUSTOM styles → one file per caption
 
                     foreach ($rows as $row) {
                         $style = $styles[$row->account_style_caption] ?? null;
@@ -120,6 +121,11 @@ class CreateDataEnvScopeExport extends Command
                         // 🎯 S3.7 — group each caption separately (custom styles = 1 file each)
                         elseif (str_starts_with($row->account_style_caption, 'S3.7')) {
                             $s37Groups[$row->account_style_caption][] = $row->id;
+                        }
+
+                        // 🎯 CUSTOM account styles → one file per caption (21-col, like S3.7)
+                        elseif ($style && strtoupper((string) $style->acc_style_xls_format) === 'CUSTOM') {
+                            $customGroups[$row->account_style_caption][] = $row->id;
                         }
 
                         // 🔥 EXISTING LOGIC
@@ -314,6 +320,42 @@ class CreateDataEnvScopeExport extends Command
 
                         $totalFiles++;
                         $totalRows += count($s37Ids);
+                    }
+
+                    // ===============================
+                    // CUSTOM EXPORT — one file per custom account style (21-col, like S3.7)
+                    // ===============================
+                    foreach ($customGroups as $caption => $customIds) {
+
+                        if (empty($customIds)) continue;
+
+                        $safeCaption = preg_replace('/[^A-Za-z0-9]+/', '_', $caption);
+                        $safeCaption = trim($safeCaption, '_');
+
+                        $filename = sprintf(
+                            'Account_Setup_and_Data_Load_%s_%d_%s_batch%03d.xlsx',
+                            $safeCaption,
+                            $scope,
+                            now()->format('Ymd_His'),
+                            $batch
+                        );
+
+                        $localPath = 'exports/' . $filename;
+
+                        Excel::store(new S37DataEnvScopeExport($customIds), $localPath, 'local');
+
+                        $this->info("⚙ CUSTOM exported ({$caption}): " . count($customIds) . " → {$filename}");
+
+                        $logger->log($run, 'file_exported', 'CUSTOM exported locally', [
+                            'scope' => $scope, 'batch' => $batch, 'type' => 'CUSTOM',
+                            'caption' => $caption, 'filename' => $filename,
+                            'count' => count($customIds), 'localPath' => $localPath,
+                        ]);
+
+                        $this->uploadToEnviziS3($localPath, $filename, 'CUSTOM', $scope, $batch, count($customIds), $run, $logger);
+
+                        $totalFiles++;
+                        $totalRows += count($customIds);
                     }
 
                     // Mark all rows in this batch as exported

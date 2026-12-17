@@ -524,6 +524,103 @@ class CSRService
         }
     }
 
+    public function syncEF(array $data, int $companyId): array
+    {
+        $this->connector->setDynamicConnection($companyId);
+        $db = DB::connection('dynamic');
+
+        $inserted = 0;
+        $skipped  = 0;
+        $seen     = []; // de-dup within this fetched batch by ef_id
+
+        $t = fn($v) => is_string($v) ? trim($v) : $v;   // trim trailing spaces
+
+        foreach ($data as $row) {
+            if (!is_array($row)) {
+                $skipped++;
+                continue;
+            }
+
+            $efId = $row['id'] ?? null;
+            if (!$efId) {
+                $skipped++;
+                continue;
+            }
+
+            // skip duplicates inside the same pull
+            if (isset($seen[$efId])) {
+                $skipped++;
+                continue;
+            }
+            $seen[$efId] = true;
+
+            // 🔒 insert-only (one-way governance): if this ef_id is already stored, leave it untouched
+            if ($db->table('data_ef')->where('ef_id', $efId)->exists()) {
+                $skipped++;
+                continue;
+            }
+
+            $payload = [
+                'ef_id'        => $efId,
+                'parent_region' => $t($row['parentRegion'] ?? null),
+                'country'      => $t($row['country'] ?? null),
+                'city'         => $t($row['city'] ?? null),
+                'state'        => $t($row['state'] ?? null),
+                'data_type'    => $t($row['dataType'] ?? null),
+                'factor_set'   => $t($row['factorSet'] ?? null),
+                'subtype'      => $t($row['subtype'] ?? null),
+                'name'         => $t($row['name'] ?? null),
+                'description'  => $t($row['description'] ?? null),
+
+                'total_co2e_per_unit'       => $row['totalCO2ePerUnit'] ?? null,
+                'co2_kg_co2e_per_unit'      => $row['cO2KgCO2ePerUnit'] ?? null,
+                'ch4_kg_co2e_per_unit'      => $row['cH4KgCO2ePerUnit'] ?? null,
+                'n2o_kg_co2e_per_unit'      => $row['n2OKgCO2ePerUnit'] ?? null,
+                'bio_co2_kg_co2e_per_unit'  => $row['bioCO2KgCO2ePerUnit'] ?? null,
+                'indirect_co2e_kg_per_unit' => $row['indirectCO2eKgCO2ePerUnit'] ?? null,
+
+                'energy_gj_per_unit'  => $row['energyGJPerUnit'] ?? null,
+                'mass_kg_per_unit'    => $row['massKgPerUnit'] ?? null,
+                'volume_l_per_unit'   => $row['volumeLPerUnit'] ?? null,
+                'area_m2_per_unit'    => $row['areaM2PerUnit'] ?? null,
+                'distance_m_per_unit' => $row['distanceMPerUnit'] ?? null,
+                'uncertainty_factor'  => $row['uncertaintyFactor'] ?? null,
+
+                'category1' => $t($row['category1'] ?? null),
+                'category2' => $t($row['category2'] ?? null),
+                'category3' => $t($row['category3'] ?? null),
+                'category4' => $t($row['category4'] ?? null),
+                'category5' => $t($row['category5'] ?? null),
+                'epa_source_site_ratio' => $t($row['epaSourceSiteRatio'] ?? null),
+
+                'effective_from' => !empty($row['effectiveFrom']) ? substr($row['effectiveFrom'], 0, 10) : null,
+                'effective_to'   => !empty($row['effectiveTo'])   ? substr($row['effectiveTo'], 0, 10)   : null,
+                'review_on'      => $t($row['reviewOn'] ?? null),
+                'factor_source'  => $t($row['factorSource'] ?? null),
+                'notes'          => $t($row['notes'] ?? null),
+                'is_active'      => !empty($row['isActive']) ? 1 : 0,
+
+                'created_utc_date'  => isset($row['createdUtcDate'])  ? Carbon::parse($row['createdUtcDate'])  : null,
+                'modified_utc_date' => isset($row['modifiedUtcDate']) ? Carbon::parse($row['modifiedUtcDate']) : null,
+
+                'export_status' => 'pending',
+                'created_at'    => now(),
+                'updated_at'    => now(),
+            ];
+
+            $db->table('data_ef')->insert($payload);
+            $inserted++;
+        }
+
+        Log::info("✅ EF Sync Completed", [
+            'company_id' => $companyId,
+            'inserted'   => $inserted,
+            'skipped'    => $skipped,
+        ]);
+
+        return compact('inserted', 'skipped');
+    }
+
     private function parseDate($value)
     {
         try {

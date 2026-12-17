@@ -5,9 +5,11 @@ namespace App\Exports;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use App\Exports\Concerns\SpreadsTocMonths;
 
 class BaseCSRExportFormatImplementationCost implements FromCollection, WithHeadings
 {
+    use SpreadsTocMonths;
     protected int $companyId;
     protected $db;
     protected string $orgLink;
@@ -50,8 +52,8 @@ class BaseCSRExportFormatImplementationCost implements FromCollection, WithHeadi
                 's.updated_at'
             )
             ->get()
-            ->map(function ($row) {
-                return [
+            ->flatMap(function ($row) {
+                return $this->spreadMonths([
                     $this->orgLink,
                     $this->compName,
                     $row->location ? $row->location . '_OFFICE' : '',   // Location
@@ -81,7 +83,7 @@ class BaseCSRExportFormatImplementationCost implements FromCollection, WithHeadi
                     $row->pillar_infra_env_plan ?? 0,         // Infrastucture & Env Plan
                     $row->pillar_socio_culture ?? 0,          // Socio-Cultural Impl
                     $row->pillar_socio_culture_plan ?? 0,     // Socio-Cultural Plan
-                ];
+                ], $row->year ?? date('Y'));
             });
     }
 

@@ -6,6 +6,8 @@ use App\Models\DataEnv;
 use GuzzleHttp\Client;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 class BumaScopeService
@@ -13,11 +15,6 @@ class BumaScopeService
     private function endpointByScope(int $scope): string
     {
         return match ($scope) {
-            // 1 => '/api/esg/master/account-styles-scope-1',
-            // 2 => '/api/esg/master/account-styles-scope-2',
-            // 3 => '/api/esg/master/account-styles-scope-3',
-            // 4 => '/api/esg/master/account-styles-non-scope', // 4 for non-scope
-            
             1 => '/master/account-styles-scope-1',
             2 => '/master/account-styles-scope-2',
             3 => '/master/account-styles-scope-3',
@@ -49,6 +46,15 @@ class BumaScopeService
         $inserted = 0;
         $updated  = 0;
         $skipped  = 0;
+
+        // 🔹 styles Envizi recognizes (your account_styles matches Envizi exactly)
+        $validCaptions = DB::connection((new DataEnv)->getConnectionName())
+            ->table('account_styles')
+            ->pluck('acc_style_caption')
+            ->map(fn($c) => trim((string) $c))
+            ->flip();                 // keys = fast lookup
+        $skippedInvalid = 0;
+        $invalid = [];                // caption => count (your client list)
 
         do {
             $body = [
@@ -102,6 +108,14 @@ class BumaScopeService
             foreach ($rows as $r) {
                 $remoteId = (int) Arr::get($r, 'id', 0);
                 if ($remoteId <= 0) continue;
+
+                // 🔹 skip styles Envizi doesn't know — don't store wrong captions
+                $capRaw = trim((string) Arr::get($r, 'accountStyleCaption', ''));
+                if (! $validCaptions->has($capRaw)) {
+                    $invalid[$capRaw] = ($invalid[$capRaw] ?? 0) + 1;
+                    $skippedInvalid++;
+                    continue;
+                }
 
                 // Parse modified only when needed
                 $remoteModifiedStr = Arr::get($r, 'modifiedUtcDate');
@@ -161,12 +175,24 @@ class BumaScopeService
                     $chunk,
                     ['scope', 'remote_id', 'account_style_caption'],
                     [
-                        'sync_status','last_synced_at',
-                        'organization','location','account_style_caption','account_number',
-                        'account_reference','account_supplier','record_start','record_end',
-                        'quantity','total_cost_incl_tax_local_currency','record_reference',
-                        'record_invoice_number','record_data_quality','total',
-                        'created_utc_date','modified_utc_date',
+                        'sync_status',
+                        'last_synced_at',
+                        'organization',
+                        'location',
+                        'account_style_caption',
+                        'account_number',
+                        'account_reference',
+                        'account_supplier',
+                        'record_start',
+                        'record_end',
+                        'quantity',
+                        'total_cost_incl_tax_local_currency',
+                        'record_reference',
+                        'record_invoice_number',
+                        'record_data_quality',
+                        'total',
+                        'created_utc_date',
+                        'modified_utc_date',
                         'updated_at'
                     ]
                 );
@@ -176,6 +202,11 @@ class BumaScopeService
 
         } while ($pageNumber <= $totalPages);
 
+        // 🔹 log skipped styles — this is your ready-made list for the client
+        if (! empty($invalid)) {
+            Log::warning("BUMA sync: skipped styles not in Envizi (scope {$scope})", $invalid);
+        }
+
         return [
             'scope' => $scope,
             'organization' => $organization,
@@ -184,6 +215,7 @@ class BumaScopeService
             'inserted' => $inserted,
             'updated' => $updated,
             'skipped' => $skipped,
+            'skipped_invalid' => $skippedInvalid,   // 🔹 new
         ];
     }
 
@@ -218,7 +250,7 @@ class BumaScopeService
 
                 if ($attempt < $maxAttempts && $isTimeout) {
                     $sleep = min(60, 5 * $attempt); // 5,10,15,20...
-                    \Log::warning("BUMA API timeout, retrying...", [
+                    Log::warning("BUMA API timeout, retrying...", [
                         'scope' => $scope,
                         'page' => $pageNumber,
                         'attempt' => $attempt,

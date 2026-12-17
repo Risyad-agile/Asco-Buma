@@ -6,9 +6,11 @@ use App\Models\DataCsr;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use App\Exports\Concerns\SpreadsTocMonths;
 
 class BaseCSRExportFormatSocialLTO implements FromCollection, WithHeadings
 {
+    use SpreadsTocMonths;
     protected int $companyId;
     protected string $category;
     protected $db;          // dynamic DB connection
@@ -51,8 +53,8 @@ class BaseCSRExportFormatSocialLTO implements FromCollection, WithHeadings
         ")
             ->groupBy('toc.location', 'toc.year', 'acc.acc_style_link', 'acc.acc_style_caption')
             ->get()
-            ->map(function ($row) {
-                return [
+            ->flatMap(function ($row) {
+                return $this->spreadMonths([
                     $this->orgLink,// Organization Link
                     $this->compName,// Organization
                     $row->location ?? '',// Location
@@ -64,8 +66,8 @@ class BaseCSRExportFormatSocialLTO implements FromCollection, WithHeadings
                     '',// Account Reference
                     '',// Account Supplier
                     '',// Account Reader
-                    ($row->year ?? date('Y')) . '-12-01',    // Record Start YYYY-MM-DD
-                    ($row->year ?? date('Y')) . '-12-01',    // Record End YYYY-MM-DD
+                    '',// Record Start YYYY-MM-DD
+                    '',// Record End YYYY-MM-DD
                     'Actual',// Record Data Quality
                     'Standard',// Record Billing Type
                     'Default',// Record Subtype
@@ -77,7 +79,7 @@ class BaseCSRExportFormatSocialLTO implements FromCollection, WithHeadings
                     // '',// Outcome Add Buma Employee
                     $row->total_output_event ?? 0, // output event as Amount Spending Buma Employee
                     $row->total_output_all ?? 0, // output all as Outcome Buma Employee
-                ];
+                ], $row->year ?? date('Y'));
             });
     }
 

@@ -14,6 +14,7 @@ use Maatwebsite\Excel\Concerns\WithColumnFormatting;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use Illuminate\Support\Collection;
+use App\Exports\Concerns\ScalesSpendCost;
 
 
 class S37DataEnvScopeExport implements
@@ -23,6 +24,7 @@ class S37DataEnvScopeExport implements
     WithMapping,
     WithColumnFormatting
 {
+    use ScalesSpendCost;
     protected array $ids;
 
     /** @var array<string,string> organization_name => org_link */
@@ -73,7 +75,6 @@ class S37DataEnvScopeExport implements
             $hdr = $firstStyle?->acc_style_xls_header;
             if ($hdr) $this->qtyHeader = $hdr;
         }
-        
     }
 
     public function query()
@@ -119,32 +120,36 @@ class S37DataEnvScopeExport implements
         $orgLink = $this->orgLinks[$orgName] ?? null;
 
         $start = $row->record_start ? substr($row->record_start, 0, 10) : '';
+        $end   = $row->record_end ? substr($row->record_end, 0, 10) : '';
 
-        $end = $row->record_end ? substr($row->record_end, 0, 10) : '';
+        // ÷1000 for all Scope 3 (quantity + cost)
+        $cost = $this->scaleScope3($row->scope, $row->total_cost_incl_tax_local_currency);
+        $qty  = $this->scaleScope3($row->scope, $row->quantity);
+        // cost styles put the cost in the unit column; others use quantity
+        $activity = $this->isSpendStyle($caption) ? $cost : $qty;
 
         return [
-            $orgLink,                        // 1 ✅ organization link
-            // $row->organization,              // 2
-            'PT. Buma International Group Tbk.',  //development/testing fixed value for Organization
+            $orgLink,                              // 1
+            'PT. Buma International Group Tbk.',   // 2
             $row->location ?? '',                  // 3
-            null,                            // 4 location ref (not available)
-            $style?->acc_style_link ?? '',         // 5 ✅ account style link
+            null,                                  // 4
+            $style?->acc_style_link ?? '',         // 5
             $row->account_style_caption ?? '',     // 6
-            'Default',                       // 7 ✅ fixed
-            $row->account_number ?? 0,            // 8
+            'Default',                             // 7
+            $row->account_number ?? 0,             // 8
             $row->account_reference ?? '',         // 9
             $row->account_supplier ?? '',          // 10
-            $style?->acc_style_reader ?? '',       // 11 (optional; from account styles if you want)
-            $start,                          // 12
-            $end,                            // 13
-            'Actual',                        // 14 ✅ fixed
-            'Standard',                      // 15 ✅ fixed
-            'Default',                       // 16 ✅ fixed
-            'Overwrite',                     // 17 ✅ fixed
+            $style?->acc_style_reader ?? '',       // 11
+            $start,                                // 12
+            $end,                                  // 13
+            'Actual',                              // 14
+            'Standard',                            // 15
+            'Default',                             // 16
+            'Overwrite',                           // 17
             $row->record_reference ?? '',          // 18
-            $row->record_invoice_number ?? 0,     // 19
-            $row->quantity ?? 0,                  // 20
-            $row->total_cost_incl_tax_local_currency ?? 0, // 21
+            $row->record_invoice_number ?? 0,      // 19
+            $activity,                             // 20
+            $cost,                                 // 21
         ];
     }
 
